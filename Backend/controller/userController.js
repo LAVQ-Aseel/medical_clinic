@@ -2,56 +2,99 @@ const { pool } = require("../models/db.js");
 const bcrypt = require("bcrypt");
 const jwt = require("jsonwebtoken");
 
-const register = (req, res) => {
+const register = async (req, res) => {
   const { username, email, password, phonenumber, age, gender } = req.body;
 
-  if (!username || !email || !password || !phonenumber || !age || !gender) {
+  if (
+    !username ||
+    !email ||
+    !password ||
+    !phonenumber ||
+    age === undefined ||
+    age === null ||
+    age === "" ||
+    !gender
+  ) {
     return res.status(400).json({
       success: false,
-      message: "username,email,password,phonenumber,age,gender are required",
+      message: "جميع الحقول مطلوبة: الاسم، البريد الإلكتروني، كلمة المرور، الهاتف، العمر، والجنس",
     });
   }
 
-  bcrypt.hash(password, 12).then((passwordhash) => {
-    const insertQuery = `INSERT INTO users (username ,email ,password ,phonenumber ,age ,gender) VALUES($1,$2,$3,$4,$5,$6) 
-    RETURNING *`;
+  try {
+    const passwordhash = await bcrypt.hash(password, 10);
+    const cleanEmail = email.trim().toLowerCase();
 
-    const values = [
-      username,
-      email.trim().toLowerCase(),
-      passwordhash,
-      phonenumber,
-      age,
-      gender,
-    ];
-    return pool
-      .query(insertQuery, values)
-      .then((result) => {
-        res.status(201).json({
-          success: true,
-          message: "Acount Created Successfully",
-          user: result.rows[0],
-        });
-      })
-      .catch((err) => {
-        if (err.code == 23505) {
-          return res.status(409).json({
-            success: false,
-            message: "email already exist",
-          });
-        }
 
-        res.status(500).json({
-          success: false,
-          message: "Server Error",
-          err: err.message,
-        });
+    let roleId = 2;
+    try {
+      const roleRes = await pool.query("SELECT role_id FROM role WHERE role_name = 'User' LIMIT 1");
+      if (roleRes.rows.length > 0) {
+        roleId = roleRes.rows[0].role_id;
+      }
+    } catch (roleErr) {
+      console.warn("Role lookup warning:", roleErr.message);
+    }
+
+    const insertQuery = `
+      INSERT INTO users (username, email, password, phonenumber, age, gender, role_id) 
+      VALUES ($1, $2, $3, $4, $5, $6, $7) 
+      RETURNING user_id, username, email, phonenumber, age, gender, role_id, created_at
+    `;
+    const values = [username, cleanEmail, passwordhash, phonenumber, Number(age), gender, roleId];
+
+    const result = await pool.query(insertQuery, values);
+    const row = result.rows[0];
+
+    console.log("✅ User inserted into Neon DB successfully:", row.email, "User ID:", row.user_id);
+
+    const payload = {
+      userId: row.user_id,
+      roleId: row.role_id,
+      roleName: "User",
+      permissions: ["create", "view"],
+    };
+    const token = jwt.sign(payload, process.env.SECRET || "DermaCare_Medical_clinic", {
+      expiresIn: "24h",
+    });
+
+    return res.status(201).json({
+      success: true,
+      message: "تم إنشاء الحساب بنجاح في قاعدة البيانات",
+      token,
+      user: {
+        id: row.user_id,
+        fullname: row.username,
+        email: row.email,
+        phoneNumber: row.phonenumber,
+        age: row.age,
+        gender: row.gender,
+        roleId: row.role_id,
+        roleName: "User",
+        permissions: ["create", "view"],
+      },
+    });
+  } catch (err) {
+    console.error("❌ Register Neon DB Error:", err.message, err);
+    if (err.code === "23505") {
+      return res.status(409).json({
+        success: false,
+        message: "هذا البريد الإلكتروني مسجل بالفعل",
       });
-  });
+    }
+
+    return res.status(500).json({
+      success: false,
+      message: "حدث خطأ في السيرفر أثناء تسجيل الحساب",
+      err: err.message,
+    });
+  }
 };
 
+
+
 const login = (req, res) => {
-  const email = req.body.email.trim().toLowerCase();
+  const email = req.body.email?.trim().toLowerCase();
   const password = req.body.password;
 
   if (!email || !password) {
@@ -86,12 +129,11 @@ const login = (req, res) => {
     .then((result) => {
       if (result.rows.length == 0) {
         return res.status(403).json({
-          success: "false",
+          success: false,
           message: "email is does't exist or password is incorrect",
         });
       }
       const user = result.rows[0];
-      console.log(user);
 
       return bcrypt.compare(password, user.password).then((isMatch) => {
         if (!isMatch) {
@@ -103,8 +145,8 @@ const login = (req, res) => {
         const payload = {
           userId: user.user_id,
           roleId: user.role_id,
-          roleName: user.role_name,
-          permission: user.permission_name,
+          roleName: user.roleName,
+          permissions: user.permissions,
         };
         const token = jwt.sign(payload, process.env.SECRET, {
           expiresIn: "24h",
@@ -172,7 +214,7 @@ const getUserById = (req, res) => {
 
   if (!userId) {
     return res.status(400).json({
-      success: "false",
+      success: false,
       message: "id is required",
     });
   }
@@ -202,7 +244,7 @@ const getUserById = (req, res) => {
         });
       }
       return res.status(200).json({
-        success: "true",
+        success: true,
         user: rows[0],
       });
     })
@@ -229,7 +271,7 @@ age  =  COALESCE($4,age),
 gender =  COALESCE($5,gender)
   
 WHERE user_id=$6
-  RETURNING *
+  RETURNING user_id, username, email, phonenumber, age, gender, role_id
   `;
   pool
     .query(sql, [username, email, phonenumber, age, gender, user_id])

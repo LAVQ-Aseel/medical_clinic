@@ -69,7 +69,7 @@ DELETE FROM role WHERE role_id=$1 RETURNING *
     .query(sql, [role_id])
     .then(({ rows }) => {
       if (rows.length == 0) {
-        res.status(404).json({
+        return res.status(404).json({
           success: false,
           message: "Role is not found",
         });
@@ -103,34 +103,33 @@ const updateRole = (req, res) => {
 
   const sql = `
 UPDATE role SET 
-role_name =$1,
+role_name =$1
 WHERE role_id=$2
 RETURNING *
 
 `;
-  pool.query(sql, [role_name, role_id]).then(({ rows }) => {
-    if (rows.length == 0) {
-      return res.status(404).json({
-        success: false,
-        message: "Role is not found",
-      });
-    }
-    return res
-      .status(200)
-      .json({
+  pool
+    .query(sql, [role_name, role_id])
+    .then(({ rows }) => {
+      if (rows.length == 0) {
+        return res.status(404).json({
+          success: false,
+          message: "Role is not found",
+        });
+      }
+      return res.status(200).json({
         success: true,
         message: "Role Updeted Successfully",
         role: rows[0],
-      })
-
-      .catch((err) => {
-        res.status(500).json({
-          success: false,
-          message: "server error",
-          error: err.message,
-        });
       });
-  });
+    })
+    .catch((err) => {
+      res.status(500).json({
+        success: false,
+        message: "server error",
+        error: err.message,
+      });
+    });
 };
 
-module.exports = { getAllRole, createRole, deleteRole,updateRole };
+module.exports = { getAllRole, createRole, deleteRole, updateRole };

@@ -1,35 +1,16 @@
-import { createContext } from "node:vm";
-import { useEffect,useState } from "react";
+"use client";
 
-const PostContext=createContext()
+import { type ReactNode } from "react";
+import { AuthProvider } from "./AuthContext";
+import { CartProvider } from "./CartContext";
+import { ClinicProvider } from "./ClinicContext";
 
-
-const PostProvider=({children})=>{
-const[post,setPost]=useState("")
-
-useEffect(()=>{ 
-    const fetching=async()=>{
-try{
-
-const result=await fetch("https://jsonplaceholder.typicode.com/posts")
-const data=await result.json()
-setPost(data)
-
-}catch(err){
-   //console.log(err.message);
-    
-}
-
-    }
-    
-},[])
-
-return(
-    <PostContext.Provider value={post}>
-{children}
-
-
-    </PostContext.Provider>
-)
-
+export function AppProviders({ children }: { children: ReactNode }) {
+  return (
+    <AuthProvider>
+      <ClinicProvider>
+        <CartProvider>{children}</CartProvider>
+      </ClinicProvider>
+    </AuthProvider>
+  );
 }
